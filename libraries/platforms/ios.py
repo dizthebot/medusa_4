@@ -123,27 +123,44 @@ class Parser(SharedParser):
         """
         Exit MEDUSA
         """
-        agent_path = self.agent_script_path or os.path.join(self.base_directory, agent_script)
-        scratchpad_path = os.path.join(self.base_directory, scratchpad_module)
 
-        if os.path.exists(agent_path) and os.path.getsize(agent_path) != 0:
-            reset_agent = Polar('Do you want to reset the agent script?').ask()
-            if agent_path in self.state.session.agent_files:
-                self.state.session.agent_files[agent_path] = not reset_agent
-            if reset_agent:
-                if agent_path in self.state.session.agent_files:
-                    Path(agent_path).unlink(missing_ok=True)
+        if Polar('Do you want to save the current setup before exiting ?').ask():
+            while True:
+                filename = input('Enter the filename to save the current setup: ')
+                if not filename:
+                    logger.warning('No filename provided. Exiting without saving.')
+                    break
+
+                if os.path.exists(filename):
+                    logger.warning(f'File {filename} already exists.')
+                    if Polar(f'Do you want to enter a different filename? ').ask():
+                        continue
+                    else:
+                        logger.info('Exiting without saving.')
                 else:
-                    open(agent_path, 'w').close()
+                    self.do_export(filename)
+                    break
 
-        if os.path.getsize(scratchpad_path) != 119:
+        active_agent = self.agent_script_path or os.path.join(self.base_directory, agent_script)
+        keep_agent = Polar(f'Do you want to keep the agent script at "{active_agent}" ?').ask()
+        if active_agent in self.state.session.agent_files:
+            self.state.session.agent_files[active_agent] = keep_agent
+        if keep_agent:
+            logger.info("Agent script kept.")
+        else:
+            try:
+                Path(active_agent).unlink(missing_ok=True)
+                logger.info(f"Agent script deleted: {active_agent}")
+            except OSError as e:
+                logger.error(f"Failed to delete agent script: {e}")
+
+        if self.modManager.getModule('scratchpad').Code:
             if Polar('Do you want to reset the scratchpad?').ask():
                 self.edit_scratchpad('')
-
         cleanup = getattr(self, '_before_cli_exit', None)
         if cleanup:
             cleanup()
-        print('Bye!!')
+        print('Thank you for using Medusa !!')
         sys.exit()
 
     def do_export(self, line) -> None:

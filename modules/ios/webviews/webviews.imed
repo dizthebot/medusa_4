@@ -7,7 +7,32 @@
       console.log('\\n---------Webviews hook script for ios by ch0pin------------------');
 
 
-      function dumpWebviewSettings(wv,url){
+      function dumpRequestHeaders(req){
+        try {
+          let method = req.HTTPMethod();
+          colorLog('[i] Method: ' + (method ? method.toString() : 'GET'), {c: Color.Gray});
+          let headers = req.allHTTPHeaderFields();
+          if (headers === null || headers.count() == 0) {
+            console.log('[i] Extra headers: none');
+            return;
+          }
+          colorLog('[i] Extra headers (' + headers.count() + '):', {c: Color.Yellow});
+          let keys = headers.allKeys();
+          for (let i = 0; i < keys.count(); i++) {
+            let k = keys.objectAtIndex_(i);
+            let name = k.toString();
+            let value = headers.objectForKey_(k).toString();
+            if (/auth|cookie|token|session|secret|key|sign/i.test(name))
+              colorLog('     ' + name + ': ' + value, {c: Color.Red});
+            else
+              console.log('     ' + name + ': ' + value);
+          }
+        } catch (e) {
+          console.log('[!] header dump failed: ' + e);
+        }
+      }
+
+      function dumpWebviewSettings(wv,url,req){
         colorLog('[i] ------------------------- Dumping webview settings start --------------------:',{c:Color.Yellow});
         colorLog('=====> Class Name: '+wv.$className,{c:Color.Yellow});
         highlight('     JavaScriptEnabled: ',wv.configuration().preferences().javaScriptEnabled().toString());
@@ -15,6 +40,7 @@
         highlight('     AllowFileAccessFromFileURLs: ',wv.configuration().preferences().valueForKey_('allowFileAccessFromFileURLs').toString());
         highlight('     AllowUniversalAccessFromFileURLs: ',wv.configuration().valueForKey_('allowUniversalAccessFromFileURLs').toString());
         colorLog('[i] Currently Loaded '+url, {c: Color.Gray});
+        if (req) dumpRequestHeaders(req);
         colorLog('[i] ------------------------- Dumping webview settings end ----------------------.',{c:Color.Yellow});
     }
     
@@ -33,9 +59,10 @@
     onEnter: function(args) {
 
       let self = new ObjC.Object(ptr(args[0]));
-      let myJSURL = (new ObjC.Object(ptr(args[2]))).toString();
+      let req = new ObjC.Object(ptr(args[2]));
+      let myJSURL = req.toString();
       let url = myJSURL.substring(myJSURL.indexOf('URL:'), myJSURL.length-1);
-      dumpWebviewSettings(self,url);
+      dumpWebviewSettings(self,url,req);
     }
   });
 

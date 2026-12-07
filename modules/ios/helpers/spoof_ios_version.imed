@@ -13,7 +13,7 @@
     Interceptor.attach(UIDevice['- systemVersion'].implementation, {
         onLeave: function(retval) {
             console.log('[*] UIDevice.systemVersion called, original: ' + new ObjC.Object(retval).toString());
-            retval.replace(ObjC.classes.NSString.stringWithString_('18.0'));
+            retval.replace(ObjC.classes.NSString.stringWithString_('27.2.1'));
         }
     });
 
@@ -22,7 +22,7 @@
     Interceptor.attach(NSProcessInfo['- operatingSystemVersionString'].implementation, {
         onLeave: function(retval) {
             console.log('[*] operatingSystemVersionString called, original: ' + new ObjC.Object(retval).toString());
-            retval.replace(ObjC.classes.NSString.stringWithString_('Version 18.0 (Build 22A3354)'));
+            retval.replace(ObjC.classes.NSString.stringWithString_('Version 27.2.1 (Build 24B156)'));
         }
     });
 
