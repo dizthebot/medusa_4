@@ -572,10 +572,15 @@ class CompatibilityTests(unittest.TestCase):
         try:
             for transport in ('stdio', 'streamable-http', 'sse'):
                 with patch.dict('os.environ', {'MEDUSA_MCP_TRANSPORT': transport, 'MEDUSA_MCP_PORT': '8111'}), \
-                        patch.object(adapter.signal, 'signal'), patch.object(adapter.mcp, 'run') as run:
+                        patch.object(adapter.signal, 'signal'), patch.object(adapter.mcp, 'run') as run, \
+                        patch.object(adapter, 'run_http') as http:
                     adapter.main()
-                    options = {} if transport == 'stdio' else {'host': '127.0.0.1', 'port': 8111}
-                    run.assert_called_once_with(transport=transport, **options)
+                    if transport == 'stdio':
+                        run.assert_called_once_with(transport='stdio')
+                        http.assert_not_called()
+                    else:
+                        http.assert_called_once_with(adapter.mcp, transport, 8111)
+                        run.assert_not_called()
         finally:
             adapter.bridge.cleanup()
 

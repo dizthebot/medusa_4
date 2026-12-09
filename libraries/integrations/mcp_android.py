@@ -45,6 +45,7 @@ from libraries.core.sessions import (
 from libraries.core.state import SessionState
 from libraries.core.modules import ModuleLoadError, configured_module_roots
 from libraries.integrations.log_aggregation import ConsoleAggregator, compact_events, compact_lines, same_console_event, combine_events
+from libraries.integrations.mcp_transport import run_http, terminate_process
 
 from libraries.platforms import android as medusa_app
 
@@ -3064,11 +3065,15 @@ bridge = MedusaAndroidBridge()
 atexit.register(bridge.cleanup)
 
 
+_terminating = False
+
+
 def _handle_termination(signum, _frame) -> None:
-    try:
-        bridge.cleanup()
-    finally:
+    global _terminating
+    if _terminating:
         os._exit(128 + int(signum))
+    _terminating = True
+    terminate_process(bridge.cleanup, signum)
 
 
 def _normalize_device_id(device_id: Any) -> str | None:
@@ -3400,11 +3405,10 @@ def main() -> None:
     transport = os.getenv("MEDUSA_MCP_TRANSPORT", "streamable-http")
     signal.signal(signal.SIGINT, _handle_termination)
     signal.signal(signal.SIGTERM, _handle_termination)
-    options = {} if transport == "stdio" else {
-        "host": "127.0.0.1",
-        "port": int(os.getenv("MEDUSA_MCP_PORT", "8000")),
-    }
-    mcp.run(transport=transport, **options)
+    if transport == "stdio":
+        mcp.run(transport=transport)
+    else:
+        run_http(mcp, transport, int(os.getenv("MEDUSA_MCP_PORT", "8000")))
 
 
 if __name__ == "__main__":

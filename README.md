@@ -130,6 +130,8 @@ Mango's launcher automatically uses the checkout's `.venv` when available. Its f
 
 MCP supports module catalog refresh, validated file imports, additional module roots, and optional compact diagnostic views. Raw log files remain complete. See the [module catalog and logging guide](docs/module-catalog-and-logs.md).
 
+HTTP startup uses complete JSON POST responses and bounded Ctrl+C shutdown. See the [MCP HTTP transport guide](docs/mcp-http-transport.md) for compatibility settings and recovery details.
+
 This is optional and not required for the standard Medusa CLI workflow.
 
 To use the Android MCP server (`medusa_android_mcp.py`), install the MCP requirements and run:
