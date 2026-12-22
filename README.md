@@ -126,6 +126,8 @@ Reports retain their terminal formatting and use plain text without terminal col
 
 Mango's launcher automatically uses the checkout's `.venv` when available. Its framework detector combines indicators from the supplied APK's files, manifest and XML resources, including Flutter base-only evidence and Android Navigation graphs. Re-import an existing APK to refresh its stored detection. See the [Mango launcher and detection guide](docs/mango-framework-detection.md).
 
+`show exposure` correlates exported components with custom-permission declarations and reports weak or unresolved protection. It excludes `android.permission.*` and `com.google.*`, and uses the stored manifest without a database migration. See the [custom-permission reporting guide](docs/mango-custom-permissions.md) for inheritance, provider rules and limits.
+
 ## MCP Server Support
 
 MCP supports module catalog refresh, validated file imports, additional module roots, and optional compact diagnostic views. Raw log files remain complete. See the [module catalog and logging guide](docs/module-catalog-and-logs.md).

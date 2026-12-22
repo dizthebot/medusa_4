@@ -28,6 +28,7 @@ from colorama import Back, Fore, Style
 
 # Local application/library specific imports
 from libraries.db import ApkDatabase
+from libraries.custom_permissions import analyze_custom_permissions
 from libraries.logging_config import setup_logging
 from libraries.lib_adb import AndroidDevice
 from libraries.manifest_diff import ManifestDiff, ManifestParser
@@ -1700,17 +1701,7 @@ $adb remount
     def print_permissions(self, custom_only=False):
         display_text = ''
         if custom_only:
-            for permission in self.permissions:
-                if "Unknown permission" in permission[4] and not permission[1].startswith(("android.permission.", "com.google.")):
-                    display_text = Fore.GREEN + 'Name:' + Fore.RESET + permission[1] 
-                    display_text += Fore.GREEN + ', Type:'
-                    if "normal" in permission[2]:
-                        display_text += Fore.RED + ' potentially forgotten protectionLevel entry -> '
-                    else:
-                        display_text += Fore.RESET
-                    display_text += permission[2] + Fore.RESET + '\n'
-                self._report(display_text, end='')
-                display_text = ''
+            self.print_custom_permission_exposure()
         else:
             for permission in self.permissions:
                 self._report("#" * 92)
@@ -1718,6 +1709,29 @@ $adb remount
                 display_text += Fore.GREEN + 'Type:' + Fore.RESET + permission[2] + '\n'
                 display_text += Fore.GREEN + 'Description:' + Fore.RESET + permission[4] + '\n'
                 self._report(display_text)
+
+    def print_custom_permission_exposure(self):
+        try:
+            xml = self.manifest[0][0] if self.manifest else None
+            report = analyze_custom_permissions(xml)
+        except (ValueError, IndexError, TypeError) as exc:
+            self._report(Fore.YELLOW + f'Custom-permission analysis unavailable: {exc}' + Style.RESET_ALL)
+            return
+        for guard in report.guards:
+            status = guard.protection.status
+            color = Fore.RED if status == 'WARNING' else Fore.GREEN if status == 'RESTRICTED' else Fore.YELLOW
+            self._report(color + f'[{status}] {guard.component_type} {guard.component} ({guard.operation})' + Style.RESET_ALL)
+            self._report(f'  Custom permission: {guard.permission}')
+            self._report(f'  Protection: {guard.protection.level}')
+            self._report(f'  Required by: {guard.source}; scope: {guard.scope}')
+            self._report(f'  {guard.protection.message}')
+            for condition in guard.conditions:
+                self._report(f'  Conditional: {condition}')
+        for note in report.notes:
+            self._report(Fore.YELLOW + f'[REVIEW] {note}' + Style.RESET_ALL)
+        if not report.guards:
+            self._report('No custom-permission guards identified on enabled, exported or unresolved components.')
+        self._report('Manifest-only review. Device permission ownership, runtime component state, URI grants and code-level authorization are unverified.')
 
     def print_providers(self, all=True):
         try:

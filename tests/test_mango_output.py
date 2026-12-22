@@ -48,7 +48,10 @@ class MangoOutputTests(unittest.TestCase):
         self.app.schemes, self.app.hosts, self.app.pathPrefixes = set(), set(), set()
         self.app.strings = '<string name="sample">fixture café [literal]</string>\nsecond line'
         self.app.libraries = ['libfixture.so']
-        self.app.manifest = [(b'<manifest package="test.fixture"><application/></manifest>',)]
+        self.app.manifest = [(b'<manifest package="test.fixture" xmlns:android="http://schemas.android.com/apk/res/android">'
+                              b'<permission android:name="test.fixture.CUSTOM" android:protectionLevel="signature"/>'
+                              b'<application><service android:name=".ExportedService" android:exported="true" '
+                              b'android:permission="test.fixture.CUSTOM"/></application></manifest>',)]
         self.app.info = [('fixture-sha', 'Fixture App', 'test.fixture', '7', '1.0', '23', '35', '', '', '',
                          'false', 'true', '', '', 'fixture.apk', '', 'Android')]
         self.app.database = Mock()
@@ -153,7 +156,7 @@ class MangoOutputTests(unittest.TestCase):
             ('show deeplinks', 'fixture://example.test/café'),
             ('show strings', '[literal]'),
             ('show libraries', 'libfixture.so'),
-            ('show manifest', '<manifest package="test.fixture">'),
+            ('show manifest', '<manifest package="test.fixture"'),
             ('show info', 'note café'),
             ('show database', 'Column Name'),
         ):
