@@ -1,6 +1,7 @@
 """Agent-file ownership and exit choices, using temporary files only."""
 import contextlib
 import io
+import json
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ from unittest.mock import Mock, patch
 
 from libraries.cli.app import argument_parser, create_application, run_application_loop
 from libraries.core.agent_files import cleanup_agent_files
+from libraries.core.modules import Module
 from libraries.platforms import android, ios
 
 
@@ -68,40 +70,105 @@ class AgentCleanupTests(unittest.TestCase):
                 self.assertEqual(own.exists(), keep)
                 self.assertTrue(decoy.exists())
 
-    def test_ios_reset_removes_owned_file_and_keep_preserves_it(self):
-        for reset in (False, True):
-            with self.subTest(reset=reset), tempfile.TemporaryDirectory() as directory:
+    def ios_fixture(self, root, code=''):
+        scratch_path = root / 'modules' / 'scratchpad.imed'
+        scratch_path.parent.mkdir()
+        Module(str(scratch_path), 'scratchpad', 'Fixture', '', code).save()
+        parser = ios.Parser()
+        parser.base_directory = str(root)
+        parser.modManager.add(str(scratch_path))
+        parser._before_cli_exit = Mock()
+        return parser, scratch_path
+
+    def test_ios_exit_handles_agent_keep_and_scratchpad_reset_independently(self):
+        for keep in (False, True):
+            for reset in (False, True):
+                with self.subTest(keep=keep, reset=reset), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    parser, scratch_path = self.ios_fixture(root, '// operator work')
+                    own, decoy = root / 'owned_agent_script', root / 'other_agent_script'
+                    own.write_text('// owned')
+                    decoy.write_text('// another session')
+                    parser.agent_script_path = str(own)
+                    parser.state.session.agent_files[str(own)] = None
+                    with patch.object(ios, 'agent_script', str(decoy)), patch.object(ios, 'Polar') as polar, \
+                            patch('builtins.input', side_effect=AssertionError('Unexpected filename prompt')), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        # Save setup, keep agent, reset nonempty scratchpad.
+                        polar.return_value.ask.side_effect = [False, keep, reset]
+                        with self.assertRaises(SystemExit):
+                            parser.do_exit('')
+                        self.assertEqual(polar.return_value.ask.call_count, 3)
+                    parser._before_cli_exit.assert_called_once_with()
+                    self.assertIs(parser.state.session.agent_files[str(own)], keep)
+                    cleanup_agent_files(parser.state.session.agent_files)
+                    self.assertEqual(own.exists(), keep)
+                    if keep:
+                        self.assertEqual(own.read_text(), '// owned')
+                    self.assertEqual(decoy.read_text(), '// another session')
+                    expected = '' if reset else '// operator work'
+                    self.assertEqual(parser.modManager.getModule('scratchpad').Code, expected)
+                    self.assertEqual(json.loads(scratch_path.read_text())['Code'], expected)
+
+    def test_ios_fallback_agent_path_honors_keep_choice(self):
+        for keep in (False, True):
+            with self.subTest(keep=keep), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                (root / 'modules').mkdir()
-                (root / 'modules' / 'scratchpad.imed').write_text(' ' * 119)
-                own = root / 'owned_agent_script'
-                own.write_text('// owned')
-                parser = ios.Parser()
-                parser.base_directory = str(root)
-                parser.agent_script_path = str(own)
-                parser.state.session.agent_files[str(own)] = None
-                with patch.object(ios, 'Polar') as polar, contextlib.redirect_stdout(io.StringIO()):
-                    polar.return_value.ask.return_value = reset
+                parser, scratch_path = self.ios_fixture(root)
+                path = root / 'agent_ios.js'
+                path.write_text('// fallback agent')
+                with patch.object(ios, 'agent_script', str(path)), patch.object(ios, 'Polar') as polar, \
+                        patch('builtins.input', side_effect=AssertionError('Unexpected filename prompt')), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    polar.return_value.ask.side_effect = [False, keep]
                     with self.assertRaises(SystemExit):
                         parser.do_exit('')
-                cleanup_agent_files(parser.state.session.agent_files)
-                self.assertEqual(own.exists(), not reset)
+                    # Empty scratchpad must not introduce another question.
+                    self.assertEqual(polar.return_value.ask.call_count, 2)
+                self.assertEqual(path.exists(), keep)
+                if keep:
+                    self.assertEqual(path.read_text(), '// fallback agent')
+                self.assertEqual(json.loads(scratch_path.read_text())['Code'], '')
+                parser._before_cli_exit.assert_called_once_with()
 
-    def test_legacy_ios_static_agent_still_resets_in_place(self):
+    def test_ios_exit_saves_recipe_before_agent_and_scratchpad_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'modules').mkdir()
-            (root / 'modules' / 'scratchpad.imed').write_text(' ' * 119)
-            path = root / 'agent_ios.js'
-            path.write_text('// static legacy agent')
-            parser = ios.Parser()
-            parser.base_directory = str(root)
-            with patch.object(ios, 'agent_script', str(path)), patch.object(ios, 'Polar') as polar, \
+            parser, scratch_path = self.ios_fixture(root, '// saved operator work')
+            parser.modManager.staged.extend([
+                SimpleNamespace(Name='fixture/module'), parser.modManager.getModule('scratchpad'),
+            ])
+            own, recipe = root / 'owned_agent_script', root / 'saved recipe.session'
+            own.write_text('// owned')
+            parser.agent_script_path = str(own)
+            parser.state.session.agent_files[str(own)] = None
+            with patch.object(ios, 'Polar') as polar, patch('builtins.input', return_value=str(recipe)) as filename, \
                     contextlib.redirect_stdout(io.StringIO()):
-                polar.return_value.ask.return_value = True
+                polar.return_value.ask.side_effect = [True, False, True]
                 with self.assertRaises(SystemExit):
                     parser.do_exit('')
-            self.assertEqual(path.read_bytes(), b'')
+                filename.assert_called_once()
+                self.assertEqual(polar.return_value.ask.call_count, 3)
+            self.assertEqual(recipe.read_text(), 'MODULE fixture/module\n// saved operator work')
+            self.assertFalse(own.exists())
+            self.assertEqual(json.loads(scratch_path.read_text())['Code'], '')
+            parser._before_cli_exit.assert_called_once_with()
+
+    def test_ios_exit_with_empty_save_filename_continues_to_keep_prompt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            parser, _ = self.ios_fixture(root)
+            own = root / 'owned_agent_script'
+            own.write_text('// keep')
+            parser.agent_script_path = str(own)
+            with patch.object(ios, 'Polar') as polar, patch('builtins.input', return_value=''), \
+                    patch.object(parser, 'do_export') as export, contextlib.redirect_stdout(io.StringIO()):
+                polar.return_value.ask.side_effect = [True, True]
+                with self.assertRaises(SystemExit):
+                    parser.do_exit('')
+                export.assert_not_called()
+            self.assertEqual(own.read_text(), '// keep')
+            parser._before_cli_exit.assert_called_once_with()
 
     def test_exit_after_platform_switch_handles_both_owned_agents(self):
         for keep_previous in (False, True):
